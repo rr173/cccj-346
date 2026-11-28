@@ -11,8 +11,23 @@ attachment_service/
   storage.py   on-disk layout and real file I/O (pwrite/pread, link, fsync)
   service.py   upload/article/cleanup state machine and accounting
   api.py       HTTP API (FastAPI)
+publishing/    finalized-article externalization workflow (outbox + syncer)
+partner_service/  standalone partner publication inbox service
 tests/         regression suite, including SIGKILL restart tests
 ```
+
+## Externalization workflow (new)
+
+Editors can send a finalized article revision to preconfigured partner
+publications and withdraw it later, independently of what happens to the
+source article.  Acceptance freezes the revision's title, ordered attachment
+list and real bytes into workflow-owned storage; the source can then be
+edited or deleted (and its attachments cleaned up and capacity settled)
+without affecting the accepted externalization.  A background syncer delivers
+over HTTP with per-operation retries, fencing sequence numbers and full
+request-id idempotency on both sides.  See **[PUBLISHING.md](PUBLISHING.md)**
+for architecture, both services' startup and HTTP APIs, and the end-to-end
+regression cases covering lost receipts, restarts and late stale requests.
 
 ## Running
 

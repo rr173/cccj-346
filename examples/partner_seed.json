@@ -1,0 +1,4 @@
+[
+  {"partner_id": "journal-a", "base_url": "http://127.0.0.1:8100"},
+  {"partner_id": "journal-b", "base_url": "http://127.0.0.1:8101"}
+]

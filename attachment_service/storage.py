@@ -210,14 +210,14 @@ class Storage:
     # -- orphan discovery -------------------------------------------------
     def iter_upload_dirs(self) -> Iterator[Path]:
         if not self.uploads_dir.exists():
-            return
+            return iter(())
         for entry in self.uploads_dir.iterdir():
             if entry.is_dir():
                 yield entry
 
     def iter_stored_file_ids(self) -> Iterator[tuple[str, Path]]:
         if not self.files_dir.exists():
-            return
+            return iter(())
         for shard in self.files_dir.iterdir():
             if not shard.is_dir():
                 continue

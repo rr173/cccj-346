@@ -77,10 +77,30 @@ def create_app(service: AttachmentService | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         if getattr(app.state, "service", None) is None:
             app.state.service = _service_from_env()
-        yield
+        # The externalization workflow shares the attachment service's data
+        # root and SQLite file but owns its own tables and background syncer.
+        if getattr(app.state, "publishing", None) is None:
+            from publishing.api import install_publishing
+
+            enable_syncer = os.environ.get("ATTACHMENT_SYNC_ENABLED", "1") != "0"
+            install_publishing(
+                app, app.state.service, enable_syncer=enable_syncer
+            )
+        syncer = getattr(app.state, "syncer", None)
+        if syncer is not None:
+            syncer.start()
+        try:
+            yield
+        finally:
+            if syncer is not None:
+                await syncer.stop()
 
     app = FastAPI(title="Attachment Service", version="1.0.0", lifespan=lifespan)
     app.state.service = service
+
+    from publishing.api import router as publishing_router
+
+    app.include_router(publishing_router)
 
     def svc(request: Request) -> AttachmentService:
         return request.app.state.service

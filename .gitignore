@@ -1,6 +1,7 @@
 .pylibs/
 .venv/
 attachment-data/
+data/
 __pycache__/
 *.pyc
 .pytest_cache/
