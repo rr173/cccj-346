@@ -86,6 +86,12 @@ def create_app(service: AttachmentService | None = None) -> FastAPI:
             install_publishing(
                 app, app.state.service, enable_syncer=enable_syncer
             )
+        # Royalty settlement shares the same SQLite file but owns its tables;
+        # it is independent of the syncer and needs no bank connection.
+        if getattr(app.state, "remuneration", None) is None:
+            from remuneration.api import install_remuneration
+
+            install_remuneration(app, app.state.service)
         syncer = getattr(app.state, "syncer", None)
         if syncer is not None:
             syncer.start()
@@ -99,8 +105,10 @@ def create_app(service: AttachmentService | None = None) -> FastAPI:
     app.state.service = service
 
     from publishing.api import router as publishing_router
+    from remuneration.api import router as remuneration_router
 
     app.include_router(publishing_router)
+    app.include_router(remuneration_router)
 
     def svc(request: Request) -> AttachmentService:
         return request.app.state.service

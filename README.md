@@ -13,6 +13,7 @@ attachment_service/
   api.py       HTTP API (FastAPI)
 publishing/    finalized-article externalization workflow (outbox + syncer)
 partner_service/  standalone partner publication inbox service
+remuneration/  royalty settlement ledger (splits, remittances, refunds, payouts)
 tests/         regression suite, including SIGKILL restart tests
 ```
 
@@ -28,6 +29,17 @@ over HTTP with per-operation retries, fencing sequence numbers and full
 request-id idempotency on both sides.  See **[PUBLISHING.md](PUBLISHING.md)**
 for architecture, both services' startup and HTTP APIs, and the end-to-end
 regression cases covering lost receipts, restarts and late stale requests.
+
+## Royalty settlement (new)
+
+Partners pay the platform per finalized article they carry.  Finance records
+each remittance, refunds and per-line bank outcomes over HTTP; the platform
+splits each remittance across the registered authors in integer cents and
+reserves payout lines until the bank answers.  Settlement never talks to a
+bank and never changes the partner inbox.  See
+**[REMUNERATION.md](REMUNERATION.md)** for the allocation and refund
+arithmetic, payout/refund/debt rules, the full HTTP API, idempotency and the
+regression cases (including a partial refund meeting an unsettled payout).
 
 ## Running
 

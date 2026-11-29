@@ -8,6 +8,7 @@
 attachment_service/   原有附件服务（未改变其语义，仅挂载新路由）
 publishing/           平台侧外发工作流：定稿冻结、发件箱、后台同步器（新增）
 partner_service/      独立的合作刊物收件服务（新增，可单独部署）
+remuneration/         稿酬结算（分成 / 回款 / 退款 / 付款单，见 REMUNERATION.md）
 tests/                单元测试 + 双进程端到端回归（丢回执 / 重启 / 迟到旧请求）
 run_platform.sh       启动创作平台（附件服务 + 外发工作流）
 run_partner.sh        启动合作刊物收件服务
