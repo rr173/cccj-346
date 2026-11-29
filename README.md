@@ -10,6 +10,8 @@ attachment_service/
   db.py        SQLite schema + durable write transactions
   storage.py   on-disk layout and real file I/O (pwrite/pread, link, fsync)
   service.py   upload/article/cleanup state machine and accounting
+  proposals.py revision-proposal state machine, merge conflicts, file retention
+  proposal_api.py  HTTP routes for revision proposals
   api.py       HTTP API (FastAPI)
 publishing/    finalized-article externalization workflow (outbox + syncer)
 partner_service/  standalone partner publication inbox service
@@ -103,6 +105,16 @@ bytes.
   physically unlinks such files, releases `used_bytes`, removes non-pending
   upload directories, and sweeps orphan files and `.tmp` leftovers. It is
   idempotent and safe to run repeatedly/concurrently.
+* **Revision proposals** — editors can draft changes against a specific article
+  revision and preview each other's drafts (title plus ordered attachments,
+  with real-byte downloads) while the formal article keeps being edited. An
+  open proposal retains every file its preview needs, so dropping a formal
+  reference cannot push such a file into cleanup or return its capacity early.
+  Merging applies the still-mergeable changes against the current formal
+  article in one transaction (new revision; conflicts leave both sides
+  untouched); abandoning or deleting the article closes proposals and releases
+  their retention. See **[PROPOSALS.md](PROPOSALS.md)** for the full API,
+  conflict and idempotency rules and the regression cases.
 * **Races** — all state transitions are single SQLite write transactions.
   Reference-vs-cleanup, article-replace-vs-delete, complete-vs-expire therefore
   have one serialized winner: a referenced file is never deleted, and a deleted
@@ -149,7 +161,13 @@ any clock advance/expiry it performed, so time never jumps backwards.
 | `POST` | `/v1/articles/{article_id}` | `{title?, now?}` | Creates at revision 1. |
 | `GET` | `/v1/articles/{article_id}` | — | Current revision + ordered attachments. |
 | `PUT` | `/v1/articles/{article_id}/attachments` | `{expected_revision, file_ids, now?}` | Replaces the full list atomically. |
-| `DELETE` | `/v1/articles/{article_id}?expected_revision=&now=` | — | Releases references; files remain. |
+| `DELETE` | `/v1/articles/{article_id}?expected_revision=&now=` | — | Releases references; files remain; closes open proposals. |
+| `POST` | `/v1/articles/{article_id}/proposals` | `{request_id, base_revision, change_title?, title?, operations?, append_file_ids?, now?}` | Opens a revision proposal (tenant-scoped request id). |
+| `GET` | `/v1/articles/{article_id}/proposals` | — | Lists open and closed proposals. |
+| `GET` | `/v1/proposals/{proposal_id}` | — | Proposal state, base/preview snapshots and conclusion. |
+| `GET` | `/v1/proposals/{proposal_id}/files/{file_id}/content` | — | Real bytes of an open proposal's preview attachment. |
+| `POST` | `/v1/proposals/{proposal_id}/merge` | `{request_id, now}` | Applies mergeable changes; `409 merge_conflict` otherwise. |
+| `POST` | `/v1/proposals/{proposal_id}/abandon` | `{request_id, now}` | Closes an open proposal and releases its retention. |
 | `POST` | `/v1/maintenance/cleanup` | `{now?}` | Repeatable physical cleanup. |
 
 Error responses are `{"error": {"code", "message", ...}}`.

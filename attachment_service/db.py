@@ -105,6 +105,73 @@ CREATE TABLE IF NOT EXISTS idempotency (
     created_at    TEXT NOT NULL,
     PRIMARY KEY (scope, idem_key)
 );
+
+-- Revision proposals: an editor's draft change against a specific article
+-- revision.  A proposal is ``open`` until it is merged, abandoned or closed
+-- because the article was deleted.  base_revision/title/order are captured at
+-- creation time, so previews never change even while the formal article is
+-- edited concurrently.
+CREATE TABLE IF NOT EXISTS revision_proposals (
+    proposal_id       TEXT PRIMARY KEY,
+    tenant_id         TEXT NOT NULL REFERENCES tenants(tenant_id),
+    article_id        TEXT NOT NULL,
+    base_revision     INTEGER NOT NULL CHECK (base_revision >= 1),
+    base_title        TEXT,
+    preview_title     TEXT,
+    title_change      INTEGER NOT NULL CHECK (title_change IN (0, 1)),
+    state             TEXT NOT NULL CHECK (state IN
+                        ('open','merged','abandoned','article_deleted')),
+    conclusion        TEXT CHECK (conclusion IS NULL OR conclusion IN
+                        ('merged','abandoned','article_deleted')),
+    created_now       INTEGER NOT NULL,
+    closed_now        INTEGER,
+    merged_revision   INTEGER,
+    base_snapshot_json    TEXT NOT NULL,
+    preview_snapshot_json TEXT NOT NULL,
+    created_at        TEXT NOT NULL,
+    closed_at         TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_proposals_article
+    ON revision_proposals(tenant_id, article_id);
+CREATE INDEX IF NOT EXISTS idx_proposals_state
+    ON revision_proposals(tenant_id, state);
+
+-- One row per attachment operation in proposal order.  For ``replace`` the
+-- replacement file is stored in replacement_file_id; ``remove``/``keep``
+-- (implicit) need none.  appends live in proposal_appends.
+CREATE TABLE IF NOT EXISTS proposal_operations (
+    proposal_id          TEXT NOT NULL REFERENCES revision_proposals(proposal_id)
+                           ON DELETE CASCADE,
+    position             INTEGER NOT NULL CHECK (position >= 0),
+    kind                 TEXT NOT NULL CHECK (kind IN ('replace','remove')),
+    target_file_id       TEXT NOT NULL,
+    replacement_file_id  TEXT,
+    PRIMARY KEY (proposal_id, position)
+);
+CREATE INDEX IF NOT EXISTS idx_proposal_ops_target
+    ON proposal_operations(proposal_id, target_file_id);
+
+CREATE TABLE IF NOT EXISTS proposal_appends (
+    proposal_id TEXT NOT NULL REFERENCES revision_proposals(proposal_id)
+                  ON DELETE CASCADE,
+    position    INTEGER NOT NULL CHECK (position >= 0),
+    file_id     TEXT NOT NULL,
+    PRIMARY KEY (proposal_id, position)
+);
+CREATE INDEX IF NOT EXISTS idx_proposal_appends_file ON proposal_appends(file_id);
+
+-- Every file the open preview still needs.  A row here blocks both the
+-- pending-cleanup transition and physical deletion, so removing a formal
+-- reference can never push a previewed file into cleanup or return its
+-- capacity early.
+CREATE TABLE IF NOT EXISTS proposal_file_retention (
+    proposal_id TEXT NOT NULL REFERENCES revision_proposals(proposal_id)
+                  ON DELETE CASCADE,
+    file_id     TEXT NOT NULL,
+    PRIMARY KEY (proposal_id, file_id)
+);
+CREATE INDEX IF NOT EXISTS idx_proposal_retention_file
+    ON proposal_file_retention(file_id);
 """
 
 

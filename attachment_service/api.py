@@ -110,6 +110,10 @@ def create_app(service: AttachmentService | None = None) -> FastAPI:
     app.include_router(publishing_router)
     app.include_router(remuneration_router)
 
+    from .proposal_api import install_proposal_routes
+
+    install_proposal_routes(app)
+
     def svc(request: Request) -> AttachmentService:
         return request.app.state.service
 

@@ -19,6 +19,7 @@ from typing import Any, BinaryIO
 
 from .db import Database, WriteTransaction
 from .errors import ServiceError
+from .proposal_common import count_open_proposal_retention
 from .storage import SegmentConflict, Storage, sha256_file
 
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -78,6 +79,16 @@ class AttachmentService:
     def __init__(self, db: Database, storage: Storage) -> None:
         self.db = db
         self.storage = storage
+        self._proposals = None
+
+    @property
+    def proposals(self):
+        """Lazily bound revision-proposal service (avoids an import cycle)."""
+        if self._proposals is None:
+            from .proposals import ProposalService
+
+            self._proposals = ProposalService(self.db, self.storage)
+        return self._proposals
 
     def initialize(self) -> None:
         self.db.initialize()
@@ -844,6 +855,17 @@ class AttachmentService:
                     details={"article_ids": [r["article_id"] for r in refs]},
                     commit=True,
                 )
+            retained_by = count_open_proposal_retention(tx.conn, file_id)
+            if retained_by:
+                # An open proposal preview still needs these bytes: removing the
+                # formal reference must not push the file into cleanup.
+                raise ServiceError(
+                    409,
+                    "file_retained_by_proposal",
+                    "the file is still needed by an open revision proposal preview",
+                    details={"open_proposal_count": retained_by},
+                    commit=True,
+                )
             tx.conn.execute(
                 "UPDATE files SET state='pending_cleanup', cleanup_marked_now=? WHERE file_id=?",
                 (now, file_id),
@@ -942,8 +964,17 @@ class AttachmentService:
                     commit=True,
                 )
             tx.conn.execute("DELETE FROM article_attachments WHERE article_id=?", (article_id,))
+            # Closing the article immediately closes every open proposal, in the
+            # same serial transaction.  If the article id is ever reused, the old
+            # proposals stay closed and can neither be previewed nor merged.
+            closed = self.proposals.close_open_for_article(tx, tenant_id, article_id, now)
             tx.conn.execute("DELETE FROM articles WHERE article_id=?", (article_id,))
-            body = {"article_id": article_id, "tenant_id": tenant_id, "deleted": True}
+            body = {
+                "article_id": article_id,
+                "tenant_id": tenant_id,
+                "deleted": True,
+                "closed_proposals": closed,
+            }
             self._store_idempotency(tx.conn, idem, 200, body)
             return 200, body
 
@@ -1085,8 +1116,10 @@ class AttachmentService:
                     "SELECT COUNT(*) AS n FROM article_attachments WHERE file_id=?",
                     (file_row["file_id"],),
                 ).fetchone()["n"]
-                if ref_count:
-                    # Defensive: a referenced file must never be physically removed.
+                retained_count = count_open_proposal_retention(conn, file_row["file_id"])
+                if ref_count or retained_count:
+                    # Defensive: a referenced or preview-retained file must never
+                    # be physically removed and its capacity must stay reserved.
                     skipped_referenced += 1
                     continue
                 deleted_file_ids.append(file_row["file_id"])
